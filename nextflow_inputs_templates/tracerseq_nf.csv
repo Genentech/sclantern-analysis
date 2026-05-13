@@ -1,0 +1,3 @@
+sample_name,path
+baseline,DATA_TRACERSEQ_PATH/P2008914_06022025/BASELINE/scisoseq.mapped.bam
+p14,DATA_TRACERSEQ_PATH/Analysis_Results/LS180P14/scisoseq.mapped.bam
