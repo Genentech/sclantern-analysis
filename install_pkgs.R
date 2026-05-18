@@ -14,6 +14,8 @@ dir.create(lib, recursive = TRUE, showWarnings = FALSE)
 cran_pkgs <- c(
     # data wrangling (not in R-bundle)
     "ggplot2", "data.table", "dplyr", "dtplyr", "tidyr", "forcats",
+    # required by data.table::fread() for reading .gz inputs
+    "R.utils",
     # plotting
     "ggExtra", "pals",
     # phylogenetics
