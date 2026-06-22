@@ -7,10 +7,10 @@ Prerequisites:
 
 After satisfying the prerequisites, do the following:
 
-0. Create `paths.sh` by copying `paths.sh.template` and editing it:
+0. Create `bin/paths.sh` by copying `bin/paths.sh.template` and editing it:
    ```
-   cp -i paths.sh.template paths.sh
-   nano paths.sh # or some other text editor
+   cp -i bin/paths.sh.template bin/paths.sh
+   nano bin/paths.sh # or some other text editor
    ```
 1. Setup/install sclantern-nf and sclanternR
 2. Run each of the numbered scripts in turn.

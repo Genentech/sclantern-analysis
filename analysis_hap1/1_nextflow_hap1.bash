@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euxo pipefail
 {
-    source paths.sh
+    source bin/paths.sh
     mkdir -p $RESULTS_OUTPUT_PATH/nextflow
 
     nextflow $SCLANTERN_NF_PATH/main.nf \

@@ -1,7 +1,22 @@
-#!/usr/bin/env bash
-# Source this file before running any R script or install_pkgs.R:
-#   source setup_env.sh
+conda create -n sclantern-analysis
+conda activate sclantern-analysis
 
-module load R-bundle/4.5.0-foss-2024a
+# dependencies for sclantern-nf
+mamba install \
+      python \
+      r r-devtools \
+      samtools minimap2 \
+      vcftools bcftools tabix \
+      biopython numpy pandas pysam \
+      gatk4 trgt=2.0 \
+      deepvariant
 
-export R_LIBS_USER="$HOME/taol9/R_sclantern_lib"
+# additional dependencies for R analysis scripts
+mamba install \
+      bioconductor-biocparallel \
+      bioconductor-complexheatmap \
+      bioconductor-summarizedexperiment \
+      bioconductor-s4vectors
+
+source paths.sh
+Rscript -e "devtools::install('$SCLANTERN_R_PATH', upgrade=FALSE)"
