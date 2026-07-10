@@ -12,7 +12,7 @@ library(ggtree)
 #devtools::document('~/devel/sclanternR')
 #devtools::load_all('~/devel/sclanternR')
 
-devtools::install('~/devel/sclanternR')
+#devtools::install('~/devel/sclanternR')
 library(sclanternR)
 
 source("bin/paths.sh")
