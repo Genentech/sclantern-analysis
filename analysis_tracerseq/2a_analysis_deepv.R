@@ -12,24 +12,43 @@ library(ggtree)
 #devtools::document('~/devel/sclanternR')
 #devtools::load_all('~/devel/sclanternR')
 
-#devtools::install('~/devel/sclanternR')
+devtools::install('~/devel/sclanternR')
 library(sclanternR)
 
 source("bin/paths.sh")
 source("bin/plotting_utils.R")
 
-plot_dir <- file.path(RESULTS_OUTPUT_PATH, "plots/tracerseq_deepv")
+plot_dir <- file.path(RESULTS_OUTPUT_PATH, "plots/tracerseq_celldistpipeline")
 dir.create(plot_dir, recursive=TRUE)
 
 # long datatable of counts
 
-dt_counts_long <- fread(
+deepv_counts_long <- fread(
     file.path(
         RESULTS_OUTPUT_PATH,
         "nextflow_out",
         "tracerseq/deepv.combined_allele_read_count.tsv.gz"
     )
 )
+
+trgt_counts_long <- fread(
+    file.path(
+        RESULTS_OUTPUT_PATH,
+        "nextflow_out",
+        "tracerseq/trgt.combined_allele_read_count.tsv.gz"
+    )
+)
+
+dup_loci <- intersect(unique(deepv_counts_long$locus), unique(trgt_counts_long$locus))
+
+deepv_counts_long %<>%
+    lazy_dt() %>%
+    filter(!(locus %in% dup_loci)) %>%
+    as.data.table()
+
+dt_counts_long <- rbind(deepv_counts_long, trgt_counts_long)
+
+# FIXME: Use GRanges to find and filter out additional overlapping loci
 
 cac <- CellAlleleCounts_from_dataframe(dt_counts_long)
 stopifnot(rowSums(as(cac, 'CsparseMatrix') > 0) >= 2)
@@ -147,7 +166,7 @@ cell_meta_filt <- cell_meta[keep_cells, ]
 est_fmm_dim <- estimateFmmDimensionality(fit_fmm_filt, method="gavish_donoho")
 est_fmm_dim
 
-manual_dim_cutoff <- 11
+manual_dim_cutoff <- 7
 #manual_dim_cutoff <- est_fmm_dim$cutoff_index
 
 data.frame(
@@ -215,6 +234,7 @@ system.time(
         n_pcs = manual_dim_cutoff,
         keep_loci = keep_loci,
         batch = cell_meta_filt[,'treatment'],
+        reestimate_loadings = TRUE,
         verbose = 2
     )
 )
@@ -305,18 +325,18 @@ plt_cells <- select_plt_cells(100, plt_clone)
 
 # neighbor joining tree
 
+#tr_full <- ape::nj(pipeline$dist)
+#tr <- ape::keep.tip(tr_full, plt_cells)
+
 tr <- ape::nj(pipeline$dist[plt_cells,plt_cells])
 
 ggtree(tr, layout='ape') %<+%
-    #ggtree(tr) %<+%
     tibble::rownames_to_column(cell_meta_filt, "cell_name") +
     geom_point(
         data = function(d) d %>% dplyr::filter(isTip) %>% dplyr::slice_sample(prop = 1),
         #shape=1,
         aes(color = clone)
     ) +
-    #scale_color_manual(values=clone_colors) +
-    #scale_color_manual(values=pals::brewer.paired(n_keep_clone)) +
     scale_color_manual(values=palette()) +
     theme(legend.position='bottom') ->
     p
@@ -325,12 +345,8 @@ p
 save_plot(p, file.path(plot_dir, "nj_clone.png"), w=8, h=8)
 
 ggtree(tr, layout='ape') %<+%
-    #ggtree(tr) %<+%
     tibble::rownames_to_column(cell_meta_filt, "cell_name") +
     geom_tippoint(aes(colour=treatment)) +
-    #scale_color_manual(values=clone_colors) +
-    #scale_color_manual(values=pals::brewer.paired(n_keep_clone)) +
-    #scale_color_manual(values=palette()) +
     theme(legend.position='bottom') ->
     p
 p
@@ -349,9 +365,11 @@ plt_loc <- intersect(plt_loc, names(pipeline$freq_list))
 
 loc2gene <- get_gene_names(plt_loc)
 
-d <- tr
-d <- phytools::midpoint.root(d)
-d <- phylogram::as.dendrogram.phylo(d)
+#d <- tr
+#d <- phytools::midpoint.root(d)
+#d <- phylogram::as.dendrogram.phylo(d)
+
+d <- hclust(dist(t(do.call(rbind, pipeline$freq_list))[plt_cells,]), method='ward.D2')
 
 p <- heatmapLocusMatrixList(
     lapply(pipeline$freq_list[plt_loc], function(x) x[,plt_cells]),

@@ -18,18 +18,35 @@ library(sclanternR)
 source("bin/paths.sh")
 source("bin/plotting_utils.R")
 
-plot_dir <- file.path(RESULTS_OUTPUT_PATH, "plots/hct116_deepv_cellsOnly")
+plot_dir <- file.path(RESULTS_OUTPUT_PATH, "plots/hct116_celldistpipeline_cellsOnly")
 dir.create(plot_dir, recursive=TRUE)
 
 # long datatable of counts
 
-dt_counts_long <- fread(
+deepv_counts_long <- fread(
     file.path(
         RESULTS_OUTPUT_PATH,
         "nextflow_out",
         "hct116/deepv.combined_allele_read_count.tsv.gz"
     )
 )
+
+trgt_counts_long <- fread(
+    file.path(
+        RESULTS_OUTPUT_PATH,
+        "nextflow_out",
+        "hct116/trgt.combined_allele_read_count.tsv.gz"
+    )
+)
+
+dup_loci <- intersect(unique(deepv_counts_long$locus), unique(trgt_counts_long$locus))
+
+deepv_counts_long %<>%
+    lazy_dt() %>%
+    filter(!(locus %in% dup_loci)) %>%
+    as.data.table()
+
+dt_counts_long <- rbind(deepv_counts_long, trgt_counts_long)
 
 dt_counts_long %<>%
     lazy_dt() %>%
