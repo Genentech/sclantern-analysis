@@ -211,6 +211,20 @@ p
 
 save_plot(p, file.path(plot_dir, "pca"))
 
+cbind(
+    cell_meta_filt,
+    `colnames<-`(pipeline$cell_pca, sprintf("PC%d", 1:ncol(pipeline$cell_pca)))
+) %>%
+    .[sample(1:nrow(.)),] %>%
+    ggplot(aes(x=PC1, y=PC2, color=cellnuc)) +
+    geom_point(shape=1) +
+    scale_color_manual(values=cellnuc_colors) +
+    theme_bw(base_size=16) ->
+    p
+p
+
+save_plot(p, file.path(plot_dir, "pca_cellnuc"))
+
 # Plot UMAP
 
 set.seed(202607091437 %% (2^31-1))
@@ -231,6 +245,20 @@ cbind(
 p
 
 save_plot(p, file.path(plot_dir, "umap"))
+
+cbind(
+    cell_meta_filt,
+    fit_umap
+) %>%
+    .[sample(1:nrow(.)),] %>%
+    ggplot(aes(x=UMAP1, y=UMAP2, color=cellnuc)) +
+    geom_point(shape=1) +
+    scale_color_manual(values=cellnuc_colors) +
+    theme_bw(base_size=16) ->
+    p
+p
+
+save_plot(p, file.path(plot_dir, "umap_cellnuc"))
 
 # neighbor joining tree
 
