@@ -1,10 +1,3 @@
-## This script is a copy of 2b_cell_dist_pipeline_deepvOnly.R, but
-## without the batch correction step. The script has been simplified
-## somewhat, in that plots that are identical between the two, or not
-## otherwise relevant, are removed (the point of this script is to
-## generate PCA, UMAP, NJ plots that are comparable, to demonstrate
-## how the batch correction affects those)
-
 library(magrittr)
 library(ggplot2)
 
@@ -25,7 +18,7 @@ library(sclanternR)
 source("bin/paths.sh")
 source("bin/plotting_utils.R")
 
-plot_dir <- file.path(RESULTS_OUTPUT_PATH, "plots/tracerseq_celldistpipeline_deepvOnly_noBatchCorrect")
+plot_dir <- file.path(RESULTS_OUTPUT_PATH, "plots/tracerseq_celldistpipeline_noBatchCorrect")
 dir.create(plot_dir, recursive=TRUE)
 
 # long datatable of counts
@@ -38,8 +31,22 @@ deepv_counts_long <- fread(
     )
 )
 
+trgt_counts_long <- fread(
+    file.path(
+        RESULTS_OUTPUT_PATH,
+        "nextflow_out",
+        "tracerseq/trgt.combined_allele_read_count.tsv.gz"
+    )
+)
 
-dt_counts_long <- deepv_counts_long
+dup_loci <- intersect(unique(deepv_counts_long$locus), unique(trgt_counts_long$locus))
+
+deepv_counts_long %<>%
+    lazy_dt() %>%
+    filter(!(locus %in% dup_loci)) %>%
+    as.data.table()
+
+dt_counts_long <- rbind(deepv_counts_long, trgt_counts_long)
 
 # FIXME: Use GRanges to find and filter out additional overlapping loci
 
@@ -71,6 +78,10 @@ baseline_clones$treatment <- "baseline"
 
 cell_meta <- rbind(d14_clones, baseline_clones)
 rownames(cell_meta) <- cell_meta$cell_id
+
+cell_meta$clone_num <- as.integer(stringr::str_match(cell_meta$clone, "GFPBC_libC_(\\d+)")[,2])
+cell_meta$clone_treat <- paste0(cell_meta$clone_num, "_", cell_meta$treatment)
+
 
 summary(colnames(cac) %in% rownames(cell_meta))
 summary(rownames(cell_meta) %in% colnames(cac))
@@ -105,6 +116,25 @@ names(clone_colors2) <- stringr::str_match(plt_clone, "GFPBC_libC_(\\d+)")[,2]
 treatment_colors <- pals::okabe(2)
 names(treatment_colors) <- c('baseline', 'p14')
 
+# plot abundances at the 2 timepoints
+
+cell_meta %>%
+    dplyr::mutate(clone_num=stringr::str_match(clone, "GFPBC_libC_(\\d+)")[,2]) %>%
+    dplyr::group_by(treatment, clone_num) %>%
+    dplyr::summarize(n=dplyr::n(), .groups='drop') %>%
+    tidyr::pivot_wider(names_from=treatment, values_from=n, values_fill=0) %>%
+    dplyr::mutate(clone_num=as.character(clone_num)) %>%
+    ggplot(aes(x=baseline, y=p14)) +
+    geom_point(aes(color=clone_num)) +
+    ggrepel::geom_text_repel(aes(label=clone_num)) +
+    scale_color_manual(values=clone_colors2) +
+    theme_bw(base_size=16) +
+    theme(legend.position='none') ->
+    p
+p
+
+save_plot(p, file.path(plot_dir, "xy_abunds"))
+
 # initialize with global model
 
 fit_fmm_global <- fitFiniteMixtureModel(
@@ -137,7 +167,31 @@ cell_meta_filt <- cell_meta[keep_cells, ]
 
 # estimate dimensionality
 
-manual_dim_cutoff <- 11
+est_fmm_dim <- estimateFmmDimensionality(fit_fmm_filt, method="gavish_donoho")
+est_fmm_dim
+
+manual_dim_cutoff <- 7
+#manual_dim_cutoff <- est_fmm_dim$cutoff_index
+
+data.frame(
+    eigenvalues = est_fmm_dim$eigenvalues
+) %>%
+    dplyr::mutate(rank = seq_len(dplyr::n())) %>%
+    ggplot(aes(x = rank, y = eigenvalues)) +
+    geom_line() +
+    geom_point() +
+    geom_vline(aes(xintercept=cutoff+.5, color=cutoff_method),
+               lty='dashed',
+               data=data.frame(
+                   cutoff=c(est_fmm_dim$cutoff_index, manual_dim_cutoff),
+                   cutoff_method = c(est_fmm_dim$method, "manual")
+               )) +
+    theme_bw(base_size=16) +
+    theme(legend.position='bottom') ->
+    p
+p
+
+save_plot(p, file.path(plot_dir, 'est_fmm_dim'))
 
 # estimate number of loci
 
@@ -158,6 +212,24 @@ mi_cutoff_baseline <- estimateMiCutoff(fit_fmm_filt[,!is_p14], cac_filt[,!is_p14
 keep_loci <- union(mi_cutoff_p14$loci, mi_cutoff_baseline$loci)
 length(keep_loci)
 
+data.frame(
+    p14=mi_cutoff_p14$mutualinfo,
+    baseline=mi_cutoff_baseline$mutualinfo
+) %>%
+    tibble::rownames_to_column('locus') %>%
+    ggplot(aes(x=baseline, y=p14, color=locus %in% keep_loci)) +
+    ggrastr::rasterize(geom_point(shape=1), dpi=300) +
+    scale_x_continuous(trans='log1p', breaks=c(0, 10^(0:3))) +
+    scale_y_continuous(trans='log1p', breaks=c(0, 10^(0:3))) +
+    theme_bw(base_size=16) +
+    scale_color_manual(values=palette()) +
+    theme(legend.position='bottom')->
+    p
+p <- ggExtra::ggMarginal(p)
+p
+
+save_plot(p, file.path(plot_dir, "est_mi"))
+
 system.time(
     pipeline <- fitCellDistancePipeline(
         cac_filt,
@@ -165,8 +237,6 @@ system.time(
         pseudocount = 1,
         n_pcs = manual_dim_cutoff,
         keep_loci = keep_loci,
-        #batch = cell_meta_filt[,'treatment'],
-        reestimate_loadings = 'auto',
         verbose = 2
     )
 )
@@ -238,11 +308,15 @@ p
 
 save_plot(p, file.path(plot_dir, "umap_treatment"), w=6, h=5)
 
-# subset cells for plotting purposes
-
-select_plt_cells <- function(cells_per_group, keep_clone) {
+# Function to subset cells to the main clones, and optionally
+# subsample the number of cells per clone+treatment
+subset_cells <- function(keep_clone, cells_per_group=NULL) {
     if (is.integer(keep_clone) || is.numeric(keep_clone)) {
         keep_clone <- select_plt_clones(keep_clone)
+    }
+
+    if (is.null(cells_per_group)) {
+        cells_per_group <- Inf
     }
     
     cell_meta_filt %>%
@@ -252,15 +326,18 @@ select_plt_cells <- function(cells_per_group, keep_clone) {
         .$cell_id
 }
 
-set.seed(12345)
-plt_cells <- select_plt_cells(100, plt_clone)
+top8clone_cells <- subset_cells(plt_clone)
 
-# neighbor joining tree
+d <- pipeline$dist
 
-#tr_full <- ape::nj(pipeline$dist)
-#tr <- ape::keep.tip(tr_full, plt_cells)
+# NOTE: Use this patched/forked version of phylobuild:
+# https://github.com/slowkow/phylobuild/pull/1
+system.time(
+    #tr <- ape::nj(d)
+    tr <- phylobuild::fast_nj(d, method='nj')
+)
 
-tr <- ape::nj(pipeline$dist[plt_cells,plt_cells])
+tr <- ape::keep.tip(tr, top8clone_cells)
 
 ggtree(tr, layout='ape') %<+%
     tibble::rownames_to_column(cell_meta_filt, "cell_name") +
@@ -274,7 +351,7 @@ ggtree(tr, layout='ape') %<+%
     p
 p
 
-save_plot(p, file.path(plot_dir, "nj_clone.png"), w=8, h=8)
+save_plot(p, file.path(plot_dir, "nj_clone"), w=8, h=8)
 
 ggtree(tr, layout='ape') %<+%
     tibble::rownames_to_column(cell_meta_filt, "cell_name") +
