@@ -679,11 +679,13 @@ p <- heatmapLocusMatrixList(
     cell_meta_colors=list(
         clone=clone_colors,
         treatment = treatment_colors
-    )
+    ),
+    #column_names_max_cm = 5
+    max_allele_length = 20
 )
 p
 
-save_plot(p, file.path(plot_dir, "pseudobulk_heatmap"), w=18, h=9)
+save_plot(p, file.path(plot_dir, "pseudobulk_heatmap"), w=12, h=9)
 
 p <- heatmapLocusMatrixList(
     emp_freq_plt,
@@ -693,11 +695,12 @@ p <- heatmapLocusMatrixList(
     cell_meta_colors=list(
         clone=clone_colors,
         treatment = treatment_colors
-    )
+    ),
+    max_allele_length = 20
 )
 p
 
-save_plot(p, file.path(plot_dir, "pseudobulk_heatmap_empfreq"), w=18, h=9)
+save_plot(p, file.path(plot_dir, "pseudobulk_heatmap_empfreq"), w=12, h=9)
 
 p <- heatmapLocusMatrixList(
     log10p_cnt_list,
@@ -708,8 +711,9 @@ p <- heatmapLocusMatrixList(
         clone=clone_colors,
         treatment = treatment_colors
     ),
-    colors=pals::coolwarm(100)
+    colors=pals::coolwarm(100),
+    max_allele_length = 20
 )
 p
 
-save_plot(p, file.path(plot_dir, "pseudobulk_heatmap_log10cnt"), w=18, h=9)
+save_plot(p, file.path(plot_dir, "pseudobulk_heatmap_log10cnt"), w=12, h=9)
