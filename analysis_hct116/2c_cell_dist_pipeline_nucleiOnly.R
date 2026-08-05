@@ -243,7 +243,10 @@ save_plot(p, file.path(plot_dir, "nj"), w=6, h=5)
 
 # Heatmaps
 
-loc2gene <- get_gene_names(names(pipeline$final_fmm))
+library(biomaRt)
+ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+
+loc2gene <- get_gene_names(names(pipeline$final_fmm), ensembl)
 
 n_plt_loc <- length(pipeline$freq_list)
 plt_loc <- names(mutinfo_sorted)[1:n_plt_loc]

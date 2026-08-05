@@ -349,7 +349,10 @@ n_plt_loc <- 25
 plt_loc <- union(mutinfo_srt_p14[1:n_plt_loc], mutinfo_srt_baseline[1:n_plt_loc])
 plt_loc <- intersect(plt_loc, names(pipeline$freq_list))
 
-loc2gene <- get_gene_names(plt_loc)
+library(biomaRt)
+ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+
+loc2gene <- get_gene_names(plt_loc, ensembl)
 
 d <- tr
 d <- phytools::midpoint.root(d)

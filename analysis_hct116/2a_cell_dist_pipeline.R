@@ -305,7 +305,10 @@ plt_loc <- union(names(mutinfo_sorted_nuc)[1:nloc_plt],
                  names(mutinfo_sorted_cell)[1:nloc_plt])
 #plt_loc <- keep_loci
 
-loc2gene <- get_gene_names(plt_loc)
+library(biomaRt)
+ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+
+loc2gene <- get_gene_names(plt_loc, ensembl)
 
 d <- hclust(dist(t(do.call(rbind, pipeline$freq_list))), method='ward.D2')
 

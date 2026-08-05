@@ -11,7 +11,7 @@ save_plot <- function(p, prefix, w=6, h=6) {
     dev.off()
 }
 
-get_gene_names <- function(locus_names) {
+get_gene_names <- function(locus_names, ensembl) {
     matched <- stringr::str_match(locus_names, "chr(.*)_(.*)")
     colnames(matched) <- c('locus', 'chrom', 'pos')
     matched %<>% as.data.frame()
@@ -22,8 +22,6 @@ get_gene_names <- function(locus_names) {
         ranges = IRanges(start = matched$pos, end = matched$pos),
         id = matched$locus
     )
-
-    ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
 
     all_genes <- getBM(
         attributes = c('chromosome_name', 'start_position', 'end_position', 'hgnc_symbol', 'ensembl_gene_id'),

@@ -378,7 +378,10 @@ n_plt_loc <- 25
 plt_loc <- union(mutinfo_srt_p14[1:n_plt_loc], mutinfo_srt_baseline[1:n_plt_loc])
 plt_loc <- intersect(plt_loc, names(pipeline$freq_list))
 
-loc2gene <- get_gene_names(plt_loc)
+library(biomaRt)
+ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+
+loc2gene <- get_gene_names(plt_loc, ensembl)
 
 #d <- tr
 #d <- phytools::midpoint.root(d)
@@ -458,8 +461,6 @@ cac_pseudobulk <- CellAlleleCounts(pseudobulk_cnt, locus_map=cac_filt@locus_map)
 
 # get gene names
 
-library(biomaRt)
-
 loc <- names(cac_pseudobulk)
 
 matched <- stringr::str_match(loc, "chr(.*)_(.*)")
@@ -472,8 +473,6 @@ query_gr <- GRanges(
     ranges = IRanges(start = matched$pos, end = matched$pos),
     id = matched$locus
 )
-
-ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
 
 all_genes <- getBM(
     attributes = c('chromosome_name', 'start_position', 'end_position', 'hgnc_symbol', 'ensembl_gene_id', 'gene_biotype'),
