@@ -11,12 +11,15 @@ mamba install \
       gatk4 trgt=2.0 \
       deepvariant
 
-# additional dependencies for R analysis scripts
+# additional R dependencies for installing sclanternR and running
+# analysis scripts
 mamba install \
       bioconductor-biocparallel \
       bioconductor-complexheatmap \
       bioconductor-summarizedexperiment \
       bioconductor-s4vectors
 
-source paths.sh
+source bin/paths.sh
 Rscript -e "devtools::install('$SCLANTERN_R_PATH', upgrade=FALSE)"
+
+Rscript -e "devtools::install_github('jackkamm/phylobuid@fix_nondeterminism')"

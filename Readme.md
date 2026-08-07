@@ -12,5 +12,7 @@ After satisfying the prerequisites, do the following:
    cp -i bin/paths.sh.template bin/paths.sh
    nano bin/paths.sh # or some other text editor
    ```
-1. Setup/install sclantern-nf and sclanternR
-2. Run each of the numbered scripts in turn.
+1. Setup sclantern-nf, sclanternR, and other dependencies by running
+   the install script `setup_env.sh`
+2. In each analysis subfolder (`analysis_hap1`, `analysis_hct116`, `analysis_tracerseq`),
+   run each of the numbered scripts in turn.
