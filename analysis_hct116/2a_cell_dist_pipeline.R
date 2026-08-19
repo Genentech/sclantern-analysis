@@ -360,3 +360,26 @@ p <- heatmapLocusMatrixList(
 p
 
 save_plot(p, file.path(plot_dir, "heatmap_log10cnt"), w=18, h=9)
+
+### compute ARI of ground truth with Ward clusters
+
+d <- as.dist(sqrt(pipeline$dist))
+d <- hclust(d, method='ward.D2')
+cl <- cutree(d, 6)
+ari <- mclust::adjustedRandIndex(cell_meta_filt$clone, cl)
+
+writeLines(as.character(ari), file.path(plot_dir, "ward_ari.txt"))
+
+cbind(
+    cell_meta_filt,
+    fit_umap
+) %>%
+    dplyr::mutate(cluster=as.factor(cl)) %>%
+    .[sample(1:nrow(.)),] %>%
+    ggplot(aes(x=UMAP1, y=UMAP2, color=cluster)) +
+    geom_point(shape=1) +
+    theme_bw(base_size=16) ->
+    p
+p
+
+save_plot(p, file.path(plot_dir, "umap_wardClust"))
