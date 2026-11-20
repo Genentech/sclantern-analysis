@@ -1,3 +1,3 @@
-sample_name,path
-cells,DATA_HCT116_PATH/merged.cell.scisoseq.mapped.bam
-nuclei,DATA_HCT116_PATH/merged.nuclei.scisoseq.mapped.bam
+sample_name,path,gender
+cells,DATA_HCT116_PATH/merged.cell.scisoseq.mapped.bam,male
+nuclei,DATA_HCT116_PATH/merged.nuclei.scisoseq.mapped.bam,male

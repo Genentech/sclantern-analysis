@@ -3,13 +3,12 @@ conda activate sclantern-analysis
 
 # dependencies for sclantern-nf
 mamba install \
-      python \
+      "python>=3.10" \
       r r-devtools \
       samtools minimap2 \
-      vcftools bcftools tabix \
+      bcftools tabix \
       biopython numpy pandas pysam \
-      gatk4 trgt=2.0 \
-      deepvariant
+      gatk4 vcflib trgt=5
 
 # additional R dependencies for installing sclanternR and running
 # analysis scripts

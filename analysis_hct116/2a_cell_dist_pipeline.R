@@ -23,35 +23,19 @@ dir.create(plot_dir, recursive=TRUE)
 
 # long datatable of counts
 
-deepv_counts_long <- fread(
-    file.path(
+dt_counts_long <- lapply(
+    c("cells", "nuclei"),
+    function(s) fread(file.path(
         RESULTS_OUTPUT_PATH,
         "nextflow_out",
-        "hct116/deepv.combined_allele_read_count.tsv.gz"
-    )
+        "hct116",
+        sprintf("combined.%s.allele_read_count.tsv", s)
+    ))
 )
 
-trgt_counts_long <- fread(
-    file.path(
-        RESULTS_OUTPUT_PATH,
-        "nextflow_out",
-        "hct116/trgt.combined_allele_read_count.tsv.gz"
-    )
-)
-
-dup_loci <- intersect(unique(deepv_counts_long$locus), unique(trgt_counts_long$locus))
-
-deepv_counts_long %<>%
-    lazy_dt() %>%
-    filter(!(locus %in% dup_loci)) %>%
-    as.data.table()
-
-dt_counts_long <- rbind(deepv_counts_long, trgt_counts_long)
-
-# FIXME: Use GRanges to find and filter out additional overlapping loci
+dt_counts_long %<>% rbindlist()
 
 cac <- CellAlleleCounts_from_dataframe(dt_counts_long)
-stopifnot(rowSums(as(cac, 'CsparseMatrix') > 0) >= 2)
 
 # make metadata table
 
@@ -80,118 +64,53 @@ names(clone_colors) <- c("B", "B1E3B6", "B1D4B2", "B1D4G2", "F1B9C2", "F1E10C6")
 cellnuc_colors <- palette()[1:2]
 names(cellnuc_colors) <- c('cell', 'nuc')
 
-# initialize with global model
-
-fit_fmm_global <- fitFiniteMixtureModel(
-    cac,
-    n_clusters = 20,
-    init = "hclust",
-    combined_multinomial = TRUE,
-    n_init_cells = NULL,
-    tol=1e-12,
-    verbose=2
-)
-
-# fit per-locus model
-
-fit_fmm <- fitFiniteMixtureModel(
-    cac,
-    init = fit_fmm_global,
-    tol=1e-12,
-    verbose=2
-)
-
 # filter cells
 # TODO: Additional QC filters?
 
 keep_cells <- intersect(colnames(cac), rownames(cell_meta))
 
 cac_filt <- cac[, keep_cells]
-fit_fmm_filt <- fit_fmm[,keep_cells]
 cell_meta_filt <- cell_meta[keep_cells, ]
 
-# estimate dimensionality
+# fit initial model
 
-est_fmm_dim <- estimateFmmDimensionality(fit_fmm_filt, method="gavish_donoho")
-est_fmm_dim
+fit_init <- fitCellDistancePipeline(
+    cac_filt,
+    batch = cell_meta_filt[,'cellnuc'],
+    verbose=1
+)
 
-#manual_dim_cutoff <- 12
-manual_dim_cutoff <- est_fmm_dim$cutoff_index
+# scree plot
 
-data.frame(
-    eigenvalues = est_fmm_dim$eigenvalues
-) %>%
-    dplyr::mutate(rank = seq_len(dplyr::n())) %>%
-    ggplot(aes(x = rank, y = eigenvalues)) +
-    geom_line() +
-    geom_point() +
-    geom_vline(aes(xintercept=cutoff+.5, color=cutoff_method),
-               lty='dashed',
-               data=data.frame(
-                   cutoff=c(est_fmm_dim$cutoff_index, manual_dim_cutoff),
-                   cutoff_method = c(est_fmm_dim$method, "manual")
-               )) +
-    theme_bw(base_size=16) +
-    theme(legend.position='bottom') ->
-    p
-p
-
+p <- plot(fit_init$scree)
 save_plot(p, file.path(plot_dir, 'est_fmm_dim'))
 
-# estimate number of loci
+# plot mutualinfo/selected loci
 
-is_nuc <- cell_meta[colnames(cac_filt), 'cellnuc'] == 'nuc'
-
-est_mi_cutoff_nuc <- estimateMiCutoff(fit_fmm_filt[,is_nuc], cac_filt[,is_nuc], alpha=.05)
-est_mi_cutoff_nuc
-
-est_mi_cutoff_cell <- estimateMiCutoff(fit_fmm_filt[,!is_nuc], cac_filt[,!is_nuc], alpha=.05)
-est_mi_cutoff_cell
-
-mutinfo_sorted_cell <- sort(est_mi_cutoff_cell$mutualinfo, decreasing = TRUE)
-mutinfo_sorted_nuc <- sort(est_mi_cutoff_nuc$mutualinfo, decreasing = TRUE)
-
-#keep_loci <- intersect(est_mi_cutoff_nuc$loci, est_mi_cutoff_cell$loci)
-
-#keep_loci <- est_mi_cutoff_nuc$mutualinfo >= 20 | est_mi_cutoff_cell$mutualinfo >= 40
-#keep_loci <- names(keep_loci)[keep_loci]
-
-n_loc_per <- 50
-keep_loci <- union(names(mutinfo_sorted_cell)[1:n_loc_per],
-                   names(mutinfo_sorted_nuc)[1:n_loc_per])
-
-
-data.frame(
-    mutualinfo_nuc=est_mi_cutoff_nuc$mutualinfo,
-    mutualinfo_cell=est_mi_cutoff_cell$mutualinfo
-) %>%
-    tibble::rownames_to_column('locus') %>%
-    dplyr::mutate(keep_loc = locus %in% keep_loci) %>%
-    ggplot(aes(x=mutualinfo_nuc, y=mutualinfo_cell, color=keep_loc)) +
-    ggrastr::rasterize(geom_point(shape=1), dpi=300) +
-    #geom_hline(yintercept=est_mi_cutoff$cutoff, lty='dotted') +
-    scale_y_continuous(trans="log1p", breaks=c(0,10^(0:6))) +
-    scale_x_continuous(trans="log1p", breaks=c(0,10^(0:6))) +
+p <- fit_init %>%
+    {cbind(
+        as.data.frame(.$mutualinfo),
+        keep = rownames(.$mutualinfo) %in% .$keep_loci
+    )} %>%
+    tidyr::pivot_longer(-keep, names_to="batch", values_to="mutualinfo") %>%
+    dplyr::group_by(batch) %>%
+    dplyr::arrange(desc(mutualinfo)) %>%
+    dplyr::mutate(rank=1:dplyr::n()) %>%
+    dplyr::ungroup() %>%
+    dplyr::filter(rank <= 50) %>%
+    ggplot(aes(x=rank, y=mutualinfo, color=keep)) +
+    geom_point() +
+    scale_y_log10() +
+    facet_grid(batch~., scales='free_y') +
     scale_color_manual(values=c('grey', 'red')) +
-    #scale_x_log10() +
-    theme_bw(base_size=16) ->
-    p
-p <- ggExtra::ggMarginal(p)
-p
+    theme_bw(base_size=16) +
+    theme(legend.position='bottom')
 
 save_plot(p, file.path(plot_dir, "est_mi"))
 
-system.time(
-    pipeline <- fitCellDistancePipeline(
-        cac_filt,
-        init=fit_fmm_filt,
-        pseudocount = 1,
-        n_pcs = manual_dim_cutoff,
-        keep_loci = keep_loci,
-        batch = cell_meta_filt[,'cellnuc'],
-        verbose = 2
-    )
-)
+# scree/mutualinfo plots look reasonable, don't refit
+
+pipeline <- fit_init
 
 # Plot PCA
 
@@ -300,10 +219,7 @@ save_plot(p, file.path(plot_dir, "nj_cellnuc"), w=6, h=5)
 
 # Heatmaps
 
-nloc_plt <- 20
-plt_loc <- union(names(mutinfo_sorted_nuc)[1:nloc_plt],
-                 names(mutinfo_sorted_cell)[1:nloc_plt])
-#plt_loc <- keep_loci
+plt_loc <- pipeline$keep_loci
 
 library(biomaRt)
 ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")

@@ -8,4 +8,6 @@ DATA_TRACERSEQ_PATH="/path/to/tracerseq/data"
 REF_FA_PATH="/path/to/GRCh38_no_alt_analysis_set.fasta"
 REPEATS_BED_PATH="/path/to/human_GRCh38_no_alt_analysis_set.platinumTRs-v1.0.trgt.bed"
 
+RESULTS_WORK_DIR="/path/to/workdir"
+
 RESULTS_OUTPUT_PATH="/path/to/results"
