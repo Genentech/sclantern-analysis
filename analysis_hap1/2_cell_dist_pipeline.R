@@ -23,35 +23,15 @@ dir.create(plot_dir, recursive=TRUE)
 
 # long datatable of counts
 
-deepv_counts_long <- fread(
+dt_counts_long <- fread(
     file.path(
         RESULTS_OUTPUT_PATH,
         "nextflow_out",
-        "hap1/deepv.combined_allele_read_count.tsv.gz"
+        "hap1/combined.merged.allele_read_count.tsv"
     )
 )
-
-trgt_counts_long <- fread(
-    file.path(
-        RESULTS_OUTPUT_PATH,
-        "nextflow_out",
-        "hap1/trgt.combined_allele_read_count.tsv.gz"
-    )
-)
-
-dup_loci <- intersect(unique(deepv_counts_long$locus), unique(trgt_counts_long$locus))
-
-deepv_counts_long %<>%
-    lazy_dt() %>%
-    filter(!(locus %in% dup_loci)) %>%
-    as.data.table()
-
-dt_counts_long <- rbind(deepv_counts_long, trgt_counts_long)
-
-# FIXME: Use GRanges to find and filter out additional overlapping loci
 
 cac <- CellAlleleCounts_from_dataframe(dt_counts_long)
-stopifnot(rowSums(as(cac, 'CsparseMatrix') > 0) >= 2)
 
 # make metadata table
 
@@ -69,121 +49,83 @@ rownames(cell_meta) <- cell_meta$cell_id
 clone_colors <- pals::brewer.paired(12)[c(7,5,6,1,2)]
 names(clone_colors) <- sort(unique(cell_meta$clone))
 
-# initialize with global model
+# initial model
 
-fit_fmm_global <- fitFiniteMixtureModel(
+fit_init <- fitCellDistancePipeline(
     cac,
-    n_clusters = 20,
-    init = "hclust",
-    combined_multinomial = TRUE,
-    n_init_cells = NULL,
-    tol=1e-12,
-    verbose=2
+    verbose=1
 )
 
-# fit per-locus model
+# scree plot
 
-fit_fmm <- fitFiniteMixtureModel(
-    cac,
-    init = fit_fmm_global,
-    tol=1e-12,
-    verbose=2
-)
-
-# filter cells
-# TODO: Additional QC filters?
-
-stopifnot(colnames(cac) == rownames(cell_meta))
-
-keep_cells <- colnames(cac)
-
-cac_filt <- cac[, keep_cells]
-fit_fmm_filt <- fit_fmm[,keep_cells]
-cell_meta_filt <- cell_meta[keep_cells, ]
-
-cell_meta_filt$init_clust <- sprintf("k%02d", apply(fit_fmm_filt@L, 1, which.max))
-
-init_clust_levels <- sort(unique(cell_meta_filt$init_clust))
-init_clust_colors <- setNames(pals::alphabet(length(init_clust_levels)),
-                              init_clust_levels)
-
-# estimate dimensionality
-
-est_fmm_dim <- estimateFmmDimensionality(fit_fmm_filt, method="gavish_donoho")
-est_fmm_dim
-
-manual_dim_cutoff <- est_fmm_dim$cutoff_index
-#manual_dim_cutoff <- 5
-
-data.frame(
-    eigenvalues = est_fmm_dim$eigenvalues
-) %>%
-    dplyr::mutate(rank = seq_len(dplyr::n())) %>%
-    ggplot(aes(x = rank, y = eigenvalues)) +
-    geom_line() +
-    geom_point() +
-    geom_vline(aes(xintercept=cutoff+.5, color=cutoff_method),
-               lty='dashed',
-               data=data.frame(
-                   cutoff=c(est_fmm_dim$cutoff_index, manual_dim_cutoff),
-                   cutoff_method = c(est_fmm_dim$method, "manual")
-               )) +
-    theme_bw(base_size=16) +
-    theme(legend.position='bottom') ->
-    p
-p
-
+p <- plot(fit_init$scree)
 save_plot(p, file.path(plot_dir, 'est_fmm_dim'))
 
-# estimate number of loci
 
-est_mi_cutoff <- estimateMiCutoff(fit_fmm_filt, cac_filt, alpha=.05)
-est_mi_cutoff
+# plot mutualinfo/selected loci
 
-mutinfo_sorted <- sort(est_mi_cutoff$mutualinfo, decreasing = TRUE)
-
-nloc_cutoff_fdr <- sum(est_mi_cutoff$mutualinfo >= est_mi_cutoff$cutoff)
-#nloc_cutoff_manual <- nloc_cutoff_fdr
-nloc_cutoff_manual <- 50
-
-keep_loc <- names(mutinfo_sorted)[1:nloc_cutoff_manual]
-
-data.frame(
-    mutualinfo=est_mi_cutoff$mutualinfo,
-    p=est_mi_cutoff$pvalues
+p <- data.frame(
+    mutualinfo = fit_init$mutualinfo,
+    locus = names(fit_init$mutualinfo)
 ) %>%
-    dplyr::mutate(fdr=p.adjust(p, method='BH'),
-                  rank=rank(-mutualinfo)) %>%
-    ggplot(aes(x=rank, y=mutualinfo)) +
-    geom_vline(aes(xintercept=cutoff+.5, color=cutoff_method),
-               lty='dashed',
-               data=data.frame(
-                   cutoff=c(nloc_cutoff_fdr, nloc_cutoff_manual),
-                   cutoff_method = c("fdr", "manual")
-               )) +
-    ggrastr::rasterize(geom_point(shape=1), dpi=300) +
-    scale_y_continuous(trans="log1p", breaks=c(0,10^(0:6))) +
-    scale_x_log10() +
+    dplyr::mutate(keep = locus %in% fit_init$keep_loci) %>%
+    dplyr::arrange(desc(mutualinfo)) %>%
+    dplyr::mutate(rank=1:dplyr::n()) %>%
+    dplyr::filter(rank <= 100) %>%
+    ggplot(aes(x=rank, y=mutualinfo, color=keep)) +
+    geom_point() +
+    scale_y_log10() +
+    scale_color_manual(values=c('grey', 'red')) +
     theme_bw(base_size=16) +
-    theme(legend.position='bottom') ->
-    p
-p <- ggExtra::ggMarginal(p)
+    theme(legend.position='bottom')
 p
 
 save_plot(p, file.path(plot_dir, "est_mi"))
 
-system.time(
-    pipeline <- fitCellDistancePipeline(
-        cac_filt,
-        init=fit_fmm_filt,
-        pseudocount = 1,
-        n_pcs = manual_dim_cutoff,
-        keep_loci = keep_loc,
-        verbose = 2
-    )
+
+#pipeline <- fit_init
+
+pipeline <- fitCellDistancePipeline(
+    cac,
+    init = fit_init,
+    n_loci = 60,
+    verbose=1
 )
 
-cell_meta_filt$cluster <- sprintf("k%02d", apply(pipeline$cluster_loadings, 1, which.max))
+# scree replot
+
+p <- plot(pipeline$scree)
+save_plot(p, file.path(plot_dir, 'est_fmm_dim2'))
+
+# plot mutualinfo/selected loci
+
+p <- data.frame(
+    mutualinfo = pipeline$mutualinfo,
+    locus = names(pipeline$mutualinfo)
+) %>%
+    dplyr::mutate(keep = locus %in% pipeline$keep_loci) %>%
+    dplyr::arrange(desc(mutualinfo)) %>%
+    dplyr::mutate(rank=1:dplyr::n()) %>%
+    dplyr::filter(rank <= 100) %>%
+    ggplot(aes(x=rank, y=mutualinfo, color=keep)) +
+    geom_point() +
+    scale_y_log10() +
+    scale_color_manual(values=c('grey', 'red')) +
+    theme_bw(base_size=16) +
+    theme(legend.position='bottom')
+p
+
+save_plot(p, file.path(plot_dir, "est_mi2"))
+
+# Add cluster labels
+
+cell_meta$init_clust <- sprintf("k%02d", apply(pipeline$init_fmm@L, 1, which.max))
+
+init_clust_levels <- sort(unique(cell_meta$init_clust))
+init_clust_colors <- setNames(pals::alphabet(length(init_clust_levels)),
+                              init_clust_levels)
+
+cell_meta$cluster <- sprintf("k%02d", apply(pipeline$cluster_loadings, 1, which.max))
 
 # For plotting, an ordering of cells by cluster, with clusters ordered by hclust
 
@@ -192,9 +134,9 @@ rownames(clust_Fmat) <- sprintf("k%02d", 1:nrow(clust_Fmat))
 cluster_clust <- hclust(dist(clust_Fmat), method='ward.D2')
 
 set.seed(12345)
-o <- order(factor(cell_meta_filt$cluster,
+o <- order(factor(cell_meta$cluster,
                   levels=cluster_clust$labels[cluster_clust$order]),
-           sample(1:nrow(cell_meta_filt)))
+           sample(1:nrow(cell_meta)))
 
 # PCA
 
@@ -242,7 +184,7 @@ system.time(
 )
 
 ggtree(tr, layout='ape') %<+%
-    cell_meta_filt +
+    cell_meta +
     ggrastr::rasterise(geom_point(
         data = function(d) {
             d %>% dplyr::filter(isTip) %>% dplyr::slice_sample(prop = 1)
@@ -261,7 +203,7 @@ save_plot(p, file.path(plot_dir, "nj"), w=6, h=5)
 
 #nloc_plt <- n_cutoff_manual
 nloc_plt <- 30
-plt_loc <- names(mutinfo_sorted)[1:nloc_plt]
+plt_loc <- names(sort(pipeline$mutualinfo, decreasing=TRUE))[1:nloc_plt]
 
 library(biomaRt)
 ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
@@ -270,8 +212,7 @@ loc2gene <- get_gene_names(plt_loc, ensembl)
 
 p <- heatmapLocusMatrixList(
     lapply(pipeline$freq_list[plt_loc], function(x) x[,o]),
-    cell_meta_filt[,c('cluster', 'clone'),drop=F],
-    #cell_meta_filt[,c('clone'),drop=F],
+    cell_meta[,c('cluster', 'clone'),drop=F],
     gene_names = loc2gene,
     #cluster_rows = d,
     cluster_rows = FALSE,
@@ -290,8 +231,8 @@ emp_freq_plt <- lapply(cnt_list_plt, function(x) sweep(x, 2, colSums(x), '/'))
 
 p <- heatmapLocusMatrixList(
     lapply(emp_freq_plt, function(x) x[,o]),
-    cell_meta_filt[,c('cluster', 'clone'),drop=F],
-    #cell_meta_filt[,c('clone'),drop=F],
+    cell_meta[,c('cluster', 'clone'),drop=F],
+    #cell_meta[,c('clone'),drop=F],
     gene_names = loc2gene,
     #cluster_rows = d,
     cluster_rows = FALSE,
@@ -308,8 +249,8 @@ log10p_cnt_list <- lapply(cnt_list_plt, function(x) log10(x+1))
 
 p <- heatmapLocusMatrixList(
     lapply(log10p_cnt_list, function(x) x[,o]),
-    cell_meta_filt[,c('cluster', 'clone'),drop=F],
-    #cell_meta_filt[,c('clone'),drop=F],
+    cell_meta[,c('cluster', 'clone'),drop=F],
+    #cell_meta[,c('clone'),drop=F],
     #color_title = "log10(cnt+1)",
     gene_names = loc2gene,
     #cluster_rows = d,
@@ -333,12 +274,12 @@ save_plot(p, file.path(plot_dir, "heatmap_log10cnt"), w=18, h=9)
 d <- as.dist(sqrt(pipeline$dist))
 d <- hclust(d, method='ward.D2')
 cl <- cutree(d, 5)
-ari <- mclust::adjustedRandIndex(cell_meta_filt$clone, cl)
+ari <- mclust::adjustedRandIndex(cell_meta$clone, cl)
 
 writeLines(as.character(ari), file.path(plot_dir, "ward_ari.txt"))
 
 cbind(
-    cell_meta_filt,
+    cell_meta,
     fit_umap
 ) %>%
     dplyr::mutate(cluster=as.factor(cl)) %>%
