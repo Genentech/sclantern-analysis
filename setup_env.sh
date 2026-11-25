@@ -18,7 +18,9 @@ mamba install \
       bioconductor-summarizedexperiment \
       bioconductor-s4vectors
 
-source bin/paths.sh
-Rscript -e "devtools::install('$SCLANTERN_R_PATH', upgrade=FALSE)"
+Rscript -e "devtools::install_github('Genentech/sclanternR', upgrade=FALSE)"
+Rscript -e "devtools::install_github('jackkamm/phylobuild@fix_nondeterminism')"
 
-Rscript -e "devtools::install_github('jackkamm/phylobuid@fix_nondeterminism')"
+# for hto demultiplexing in hct116
+# FIXME use conda instead
+pip install kb-python pegasuspy demuxem

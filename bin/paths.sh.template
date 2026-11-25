@@ -5,6 +5,8 @@ DATA_HAP1_PATH="/path/to/hap1/data"
 DATA_HCT116_PATH="/path/to/hct116/data"
 DATA_TRACERSEQ_PATH="/path/to/tracerseq/data"
 
+HTO_HCT116_DIR="/path/to/hct116/hto_fastqs"
+
 REF_FA_PATH="/path/to/GRCh38_no_alt_analysis_set.fasta"
 REPEATS_BED_PATH="/path/to/human_GRCh38_no_alt_analysis_set.platinumTRs-v1.0.trgt.bed"
 

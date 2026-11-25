@@ -39,18 +39,14 @@ cac <- CellAlleleCounts_from_dataframe(dt_counts_long)
 
 # make metadata table
 
-df_singlet <- rbind(
-    read.csv("data/hct116.cell.hashgroup_singlet.csv") %>%
-        dplyr::mutate(cell_id=paste0("cells_", cellbarcode)),
-    read.csv("data/hct116.nuclei.hashgroup_singlet.csv") %>%
-        dplyr::mutate(cell_id=paste0("nuclei_", cellbarcode))
-)
+cell_meta <- rbind(
+    read.csv("data/hct116_cells_demuxem.csv") %>%
+        dplyr::mutate(cell_id=paste0("cells_", barcode)),
+    read.csv("data/hct116_nuclei_demuxem.csv") %>%
+        dplyr::mutate(cell_id=paste0("nuclei_", barcode))
+) %>%
+    dplyr::rename(clone = assignment)
 
-df_hashgroup2clone <- read.csv('data/hct116.hashgroup2clone.csv')
-
-cell_meta <- dplyr::inner_join(
-    df_singlet, df_hashgroup2clone
-)
 rownames(cell_meta) <- cell_meta$cell_id
 
 cell_meta$cellnuc <- dplyr::if_else(
