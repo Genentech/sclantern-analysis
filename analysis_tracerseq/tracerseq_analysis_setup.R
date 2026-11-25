@@ -31,7 +31,7 @@ dt_counts_long <- lapply(
         RESULTS_OUTPUT_PATH,
         "nextflow_out",
         "tracerseq",
-        sprintf("combined.%s.allele_read_count.tsv", s)
+        sprintf("%s.allele_read_count.tsv.gz", s)
     ))
 )
 

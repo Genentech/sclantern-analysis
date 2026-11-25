@@ -27,7 +27,7 @@ dt_counts_long <- fread(
     file.path(
         RESULTS_OUTPUT_PATH,
         "nextflow_out",
-        "hap1/combined.merged.allele_read_count.tsv"
+        "hap1/merged.allele_read_count.tsv.gz"
     )
 )
 
@@ -39,7 +39,7 @@ cell_names <- colnames(cac)
 
 cell_meta <- stringr::str_match(
     cell_names,
-    "(.*)_(.*)"
+    "merged_(.*)_(.*)"
 )
 
 colnames(cell_meta) <- c("cell_id", "clone", "cell_barcode")
