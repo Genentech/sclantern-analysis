@@ -23,77 +23,25 @@ dir.create(plot_dir, recursive=TRUE)
 
 # long datatable of counts
 
-deepv_counts_long <- fread(
-    file.path(
-        RESULTS_OUTPUT_PATH,
-        "nextflow_out",
-        "hct116/deepv.combined_allele_read_count.tsv.gz"
-    )
-)
-
-trgt_counts_long <- fread(
-    file.path(
-        RESULTS_OUTPUT_PATH,
-        "nextflow_out",
-        "hct116/trgt.combined_allele_read_count.tsv.gz"
-    )
-)
-
-dup_loci <- intersect(unique(deepv_counts_long$locus), unique(trgt_counts_long$locus))
-
-deepv_counts_long %<>%
-    lazy_dt() %>%
-    filter(!(locus %in% dup_loci)) %>%
-    as.data.table()
-
-dt_counts_long <- rbind(deepv_counts_long, trgt_counts_long)
-
-dt_counts_long %<>%
-    lazy_dt() %>%
-    filter(startsWith(cell, "nuclei_")) %>%
-    as.data.table()
+dt_counts_long <- fread(file.path(
+    RESULTS_OUTPUT_PATH,
+    "nextflow_out",
+    "hct116",
+    "nuclei.allele_read_count.tsv.gz"
+))
 
 cac <- CellAlleleCounts_from_dataframe(dt_counts_long)
-stopifnot(rowSums(as(cac, 'CsparseMatrix') > 0) >= 2)
 
 # make metadata table
 
-df_singlet <- rbind(
-    read.csv("data/hct116.nuclei.hashgroup_singlet.csv") %>%
-        dplyr::mutate(cell_id=paste0("nuclei_", cellbarcode))
-)
+cell_meta <- read.csv("data/hct116_nuclei_demuxem.csv") %>%
+    dplyr::mutate(cell_id=paste0("nuclei_", barcode)) %>%
+    dplyr::rename(clone = assignment)
 
-df_hashgroup2clone <- read.csv('data/hct116.hashgroup2clone.csv')
-
-cell_meta <- dplyr::inner_join(
-    df_singlet, df_hashgroup2clone
-)
 rownames(cell_meta) <- cell_meta$cell_id
 
 clone_colors <- pals::brewer.paired(10)[c(10,2:6)]
 names(clone_colors) <- c("B", "B1E3B6", "B1D4B2", "B1D4G2", "F1B9C2", "F1E10C6")
-
-
-# initialize with global model
-
-fit_fmm_global <- fitFiniteMixtureModel(
-    cac,
-    n_clusters = 20,
-    init = "hclust",
-    combined_multinomial = TRUE,
-    n_init_cells = NULL,
-    tol=1e-12,
-    verbose=2
-)
-
-# fit per-locus model
-
-fit_fmm <- fitFiniteMixtureModel(
-    cac,
-    init = fit_fmm_global,
-    tol=1e-12,
-    verbose=2
-)
 
 # filter cells
 # TODO: Additional QC filters?
@@ -101,84 +49,43 @@ fit_fmm <- fitFiniteMixtureModel(
 keep_cells <- intersect(colnames(cac), rownames(cell_meta))
 
 cac_filt <- cac[, keep_cells]
-fit_fmm_filt <- fit_fmm[,keep_cells]
 cell_meta_filt <- cell_meta[keep_cells, ]
 
-# estimate dimensionality
+# fit initial model
 
-est_fmm_dim <- estimateFmmDimensionality(fit_fmm_filt, method="gavish_donoho")
-est_fmm_dim
+fit_init <- fitCellDistancePipeline(
+    cac_filt,
+    verbose=1
+)
 
-#manual_dim_cutoff <- est_fmm_dim$cutoff_index
-manual_dim_cutoff <- 6
+# scree plot
 
-data.frame(
-    eigenvalues = est_fmm_dim$eigenvalues
-) %>%
-    dplyr::mutate(rank = seq_len(dplyr::n())) %>%
-    ggplot(aes(x = rank, y = eigenvalues)) +
-    geom_line() +
-    geom_point() +
-    geom_vline(aes(xintercept=cutoff+.5, color=cutoff_method),
-               lty='dashed',
-               data=data.frame(
-                   cutoff=c(est_fmm_dim$cutoff_index, manual_dim_cutoff),
-                   cutoff_method = c(est_fmm_dim$method, "manual")
-               )) +
-    theme_bw(base_size=16) +
-    theme(legend.position='bottom') ->
-    p
-p
-
+p <- plot(fit_init$scree)
 save_plot(p, file.path(plot_dir, 'est_fmm_dim'))
 
-# estimate number of loci
+# plot mutualinfo/selected loci
 
-est_mi_cutoff <- estimateMiCutoff(fit_fmm_filt, cac_filt, alpha=.05)
-est_mi_cutoff
-
-mutinfo_sorted <- sort(est_mi_cutoff$mutualinfo, decreasing = TRUE)
-
-nloc_cutoff_fdr <- sum(est_mi_cutoff$mutualinfo >= est_mi_cutoff$cutoff)
-#nloc_cutoff_manual <- nloc_cutoff_fdr
-nloc_cutoff_manual <- 30
-
-keep_loc <- names(mutinfo_sorted)[1:nloc_cutoff_manual]
-
-data.frame(
-    mutualinfo=est_mi_cutoff$mutualinfo,
-    p=est_mi_cutoff$pvalues
-) %>%
-    dplyr::mutate(fdr=p.adjust(p, method='BH'),
-                  rank=rank(-mutualinfo)) %>%
-    ggplot(aes(x=rank, y=mutualinfo)) +
-    geom_vline(aes(xintercept=cutoff+.5, color=cutoff_method),
-               lty='dashed',
-               data=data.frame(
-                   cutoff=c(nloc_cutoff_fdr, nloc_cutoff_manual),
-                   cutoff_method = c("fdr", "manual")
-               )) +
-    ggrastr::rasterize(geom_point(shape=1), dpi=300) +
-    scale_y_continuous(trans="log1p", breaks=c(0,10^(0:6))) +
-    scale_x_log10() +
-    theme_bw(base_size=16) +
-    theme(legend.position='bottom') ->
+fit_init %>%
+    {data.frame(
+        mutualinfo = .$mutualinfo,
+        keep = names(.$mutualinfo) %in% .$keep_loci
+    )} %>%
+    dplyr::arrange(desc(mutualinfo)) %>%
+    dplyr::mutate(rank=1:dplyr::n()) %>%
+    dplyr::ungroup() %>%
+    dplyr::filter(rank <= 50) %>%
+    ggplot(aes(x=rank, y=mutualinfo, color=keep)) +
+    geom_point() +
+    scale_y_log10() +
+    scale_color_manual(values=c('grey', 'red')) +
+    theme_bw(base_size=16) ->
     p
-p <- ggExtra::ggMarginal(p)
-p
 
 save_plot(p, file.path(plot_dir, "est_mi"))
 
-system.time(
-    pipeline <- fitCellDistancePipeline(
-        cac_filt,
-        init=fit_fmm_filt,
-        pseudocount = 1,
-        n_pcs = manual_dim_cutoff,
-        keep_loci = keep_loc,
-        verbose = 2
-    )
-)
+# scree/mutualinfo plots look reasonable, don't refit
+
+pipeline <- fit_init
 
 # Plot PCA
 
@@ -243,25 +150,19 @@ save_plot(p, file.path(plot_dir, "nj"), w=6, h=5)
 
 # Heatmaps
 
+plt_loc <- pipeline$keep_loci
+
 library(biomaRt)
 ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
 
-loc2gene <- get_gene_names(names(pipeline$final_fmm), ensembl)
-
-n_plt_loc <- length(pipeline$freq_list)
-plt_loc <- names(mutinfo_sorted)[1:n_plt_loc]
-
-cnt_list_plt <- lapply(cac_filt[plt_loc], as.matrix)
-
-emp_freq_plt <- lapply(cnt_list_plt, function(x) sweep(x, 2, colSums(x), '/'))
+loc2gene <- get_gene_names(plt_loc, ensembl)
 
 d <- hclust(dist(t(do.call(rbind, pipeline$freq_list))), method='ward.D2')
 
 p <- heatmapLocusMatrixList(
     pipeline$freq_list[plt_loc],
     cell_meta_filt[,c('clone'),drop=F],
-    #cell_meta_filt[,c('clone'),drop=F],
-    gene_names = loc2gene[plt_loc],
+    gene_names = loc2gene,
     cluster_rows = d,
     cell_meta_colors=list(
         clone=clone_colors
@@ -271,13 +172,15 @@ p
 
 save_plot(p, file.path(plot_dir, "heatmap_top_freqs"), w=18, h=9)
 
+cnt_list_plt <- lapply(cac_filt[plt_loc], as.matrix)
+
+emp_freq_plt <- lapply(cnt_list_plt, function(x) sweep(x, 2, colSums(x), '/'))
+
 p <- heatmapLocusMatrixList(
     emp_freq_plt,
     cell_meta_filt[,c('clone'),drop=F],
-    #cell_meta_filt[,c('clone'),drop=F],
-    gene_names = loc2gene[plt_loc],
+    gene_names = loc2gene,
     cluster_rows = d,
-    #cluster_rows = FALSE,
     cell_meta_colors=list(
         clone=clone_colors
     )
@@ -291,7 +194,7 @@ log10p_cnt_list <- lapply(cnt_list_plt, function(x) log10(x+1))
 p <- heatmapLocusMatrixList(
     log10p_cnt_list,
     cell_meta_filt[,c('clone'),drop=F],
-    gene_names = loc2gene[plt_loc],
+    gene_names = loc2gene,
     cluster_rows = d,
     cell_meta_colors=list(
         clone=clone_colors
