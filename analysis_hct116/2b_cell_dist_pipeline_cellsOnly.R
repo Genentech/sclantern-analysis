@@ -27,7 +27,7 @@ dir.create(plot_dir, recursive=TRUE)
 dt_counts_long <- fread(file.path(
     RESULTS_OUTPUT_PATH,
     "nextflow_out",
-    "hct116",
+    "hct116_cellsOnly",
     "cells.allele_read_count.tsv.gz"
 ))
 
