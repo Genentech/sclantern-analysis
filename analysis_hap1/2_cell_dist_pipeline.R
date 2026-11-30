@@ -27,7 +27,7 @@ dt_counts_long <- fread(
     file.path(
         RESULTS_OUTPUT_PATH,
         "nextflow_out",
-        "hap1/merged.allele_read_count.tsv.gz"
+        "hap1/allele_read_count.tsv.gz"
     )
 )
 

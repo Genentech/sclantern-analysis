@@ -23,17 +23,13 @@ dir.create(plot_dir, recursive=TRUE)
 
 # long datatable of counts
 
-dt_counts_long <- lapply(
-    c("cells", "nuclei"),
-    function(s) fread(file.path(
+dt_counts_long <- fread(
+    file.path(
         RESULTS_OUTPUT_PATH,
         "nextflow_out",
-        "hct116",
-        sprintf("%s.allele_read_count.tsv.gz", s)
-    ))
+        "hct116/allele_read_count.tsv.gz"
+    )
 )
-
-dt_counts_long %<>% rbindlist()
 
 cac <- CellAlleleCounts_from_dataframe(dt_counts_long)
 
