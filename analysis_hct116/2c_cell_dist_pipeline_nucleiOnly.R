@@ -53,19 +53,20 @@ cell_meta_filt <- cell_meta[keep_cells, ]
 
 # fit initial model
 
-fit_init <- fitCellDistancePipeline(
+fit <- fitCellDistancePipeline(
     cac_filt,
+    n_loci = 50,
     verbose=1
 )
 
 # scree plot
 
-p <- plot(fit_init$scree)
+p <- plot(fit$scree)
 save_plot(p, file.path(plot_dir, 'est_fmm_dim'))
 
 # plot mutualinfo/selected loci
 
-fit_init %>%
+fit %>%
     {data.frame(
         mutualinfo = .$mutualinfo,
         keep = names(.$mutualinfo) %in% .$keep_loci
@@ -83,17 +84,13 @@ fit_init %>%
 
 save_plot(p, file.path(plot_dir, "est_mi"))
 
-# scree/mutualinfo plots look reasonable, don't refit
-
-pipeline <- fit_init
-
 # Plot PCA
 
-stopifnot(rownames(cell_meta_filt) == rownames(pipeline$cell_pca))
+stopifnot(rownames(cell_meta_filt) == rownames(fit$cell_pca))
 
 cbind(
     cell_meta_filt,
-    `colnames<-`(pipeline$cell_pca, sprintf("PC%d", 1:ncol(pipeline$cell_pca)))
+    `colnames<-`(fit$cell_pca, sprintf("PC%d", 1:ncol(fit$cell_pca)))
 ) %>%
     .[sample(1:nrow(.)),] %>%
     ggplot(aes(x=PC1, y=PC2, color=clone)) +
@@ -109,7 +106,7 @@ save_plot(p, file.path(plot_dir, "pca"))
 
 set.seed(202607080852 %% (2^31-1))
 
-fit_umap <- uwot::umap(pipeline$cell_pca)
+fit_umap <- uwot::umap(fit$cell_pca)
 colnames(fit_umap) <- sprintf("UMAP%d", 1:2)
 
 cbind(
@@ -129,7 +126,7 @@ save_plot(p, file.path(plot_dir, "umap"))
 # neighbor joining tree
 
 system.time(
-    tr <- ape::nj(pipeline$dist)
+    tr <- ape::nj(fit$dist)
 )
 
 ggtree(tr, layout='ape') %<+%
@@ -150,17 +147,19 @@ save_plot(p, file.path(plot_dir, "nj"), w=6, h=5)
 
 # Heatmaps
 
-plt_loc <- pipeline$keep_loci
+#plt_loc <- fit$keep_loci
+nloc_plt <- 30
+plt_loc <- names(sort(fit$mutualinfo, decreasing=TRUE))[1:nloc_plt]
 
 library(biomaRt)
 ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
 
 loc2gene <- get_gene_names(plt_loc, ensembl)
 
-d <- hclust(dist(t(do.call(rbind, pipeline$freq_list))), method='ward.D2')
+d <- hclust(dist(t(do.call(rbind, fit$freq_list))), method='ward.D2')
 
 p <- heatmapLocusMatrixList(
-    pipeline$freq_list[plt_loc],
+    fit$freq_list[plt_loc],
     cell_meta_filt[,c('clone'),drop=F],
     gene_names = loc2gene,
     cluster_rows = d,
@@ -205,11 +204,11 @@ p
 
 save_plot(p, file.path(plot_dir, "heatmap_log10cnt"), w=18, h=9)
 
-#saveRDS(pipeline, file.path(plot_dir, "pipeline.Rds"))
+#saveRDS(fit, file.path(plot_dir, "fit.Rds"))
 
 ### compute ARI of ground truth with Ward clusters
 
-d <- as.dist(sqrt(pipeline$dist))
+d <- as.dist(sqrt(fit$dist))
 d <- hclust(d, method='ward.D2')
 cl <- cutree(d, 6)
 ari <- mclust::adjustedRandIndex(cell_meta_filt$clone, cl)

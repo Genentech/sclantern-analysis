@@ -23,25 +23,26 @@ p
 save_plot(p, file.path(plot_dir, "xy_abunds"))
 
 
-## Fit initial model
+## Fit model
 
-fit_init <- fitCellDistancePipeline(
+fit <- fitCellDistancePipeline(
     cac_filt,
     batch = cell_meta_filt[,'treatment'],
+    n_loci = 50,
     verbose=1
 )
 
 
 # scree plot
 
-p <- plot(fit_init$scree)
+p <- plot(fit$scree)
 p
 
 save_plot(p, file.path(plot_dir, 'est_fmm_dim'))
 
 # plot mutualinfo/selected loci
 
-p <- fit_init %>%
+p <- fit %>%
     {cbind(
         as.data.frame(.$mutualinfo),
         keep = rownames(.$mutualinfo) %in% .$keep_loci
@@ -63,56 +64,11 @@ p
 
 save_plot(p, file.path(plot_dir, "est_mi"))
 
-
-# stick with the initial fit
-#pipeline <- fit_init
-
-# refit with more loci, based on the mutualinfo plot
-pipeline <- fitCellDistancePipeline(
-    cac_filt,
-    init = fit_init,
-    batch = cell_meta_filt[,'treatment'],
-    n_loci = 50,
-    verbose=1
-)
-
-# scree plot
-
-p <- plot(pipeline$scree)
-p
-
-save_plot(p, file.path(plot_dir, 'est_fmm_dim2'))
-
-# plot mutualinfo/selected loci
-
-p <- pipeline %>%
-    {cbind(
-        as.data.frame(.$mutualinfo),
-        keep = rownames(.$mutualinfo) %in% .$keep_loci
-    )} %>%
-    tidyr::pivot_longer(-keep, names_to="batch", values_to="mutualinfo") %>%
-    dplyr::group_by(batch) %>%
-    dplyr::arrange(desc(mutualinfo)) %>%
-    dplyr::mutate(rank=1:dplyr::n()) %>%
-    dplyr::ungroup() %>%
-    dplyr::filter(rank <= 100) %>%
-    ggplot(aes(x=rank, y=mutualinfo, color=keep)) +
-    geom_point(shape=1) +
-    scale_y_log10() +
-    facet_grid(batch~., scales='free_y') +
-    scale_color_manual(values=c('grey', 'red')) +
-    theme_bw(base_size=16) +
-    theme(legend.position='bottom')
-p
-
-save_plot(p, file.path(plot_dir, "est_mi2"))
-
-
 # Plot PCA
 
 cbind(
     cell_meta_filt,
-    `colnames<-`(pipeline$cell_pca, sprintf("PC%d", 1:ncol(pipeline$cell_pca)))
+    `colnames<-`(fit$cell_pca, sprintf("PC%d", 1:ncol(fit$cell_pca)))
 ) %>%
     dplyr::filter(clone %in% plt_clone) %>%
     .[sample(1:nrow(.)),] %>%
@@ -127,7 +83,7 @@ save_plot(p, file.path(plot_dir, "pca"), w=7, h=5)
 
 cbind(
     cell_meta_filt,
-    `colnames<-`(pipeline$cell_pca, sprintf("PC%d", 1:ncol(pipeline$cell_pca)))
+    `colnames<-`(fit$cell_pca, sprintf("PC%d", 1:ncol(fit$cell_pca)))
 ) %>%
     dplyr::filter(clone %in% plt_clone) %>%
     .[sample(1:nrow(.)),] %>%
@@ -144,7 +100,7 @@ save_plot(p, file.path(plot_dir, "pca_treatment"), w=6, h=5)
 
 set.seed(202607100704 %% (2^31-1))
 
-fit_umap <- uwot::umap(pipeline$cell_pca)
+fit_umap <- uwot::umap(fit$cell_pca)
 colnames(fit_umap) <- sprintf("UMAP%d", 1:2)
 
 cbind(
@@ -197,7 +153,7 @@ subset_cells <- function(keep_clone, cells_per_group=NULL) {
 
 top8clone_cells <- subset_cells(plt_clone)
 
-d <- pipeline$dist
+d <- fit$dist
 
 # NOTE: Use this patched/forked version of phylobuild:
 # https://github.com/slowkow/phylobuild/pull/1
@@ -242,13 +198,17 @@ save_plot(p, file.path(plot_dir, "nj_treatment"), w=8, h=8)
 set.seed(12345)
 plt_cells <- subset_cells(plt_clone, 100)
 
-mutinfo_srt_p14 <- names(sort(pipeline$mutualinfo[,"baseline"], decreasing = TRUE))
-mutinfo_srt_baseline <- names(sort(pipeline$mutualinfo[,"p14"], decreasing = TRUE))
+mutinfo_srt_p14 <- names(sort(fit$mutualinfo[,"baseline"],
+                              decreasing = TRUE))
+mutinfo_srt_baseline <- names(sort(fit$mutualinfo[,"p14"],
+                                   decreasing = TRUE))
 
-n_plt_loc <- 25
+n_plt_loc <- 30
 
-plt_loc <- union(mutinfo_srt_p14[1:n_plt_loc], mutinfo_srt_baseline[1:n_plt_loc])
-plt_loc <- intersect(plt_loc, names(pipeline$freq_list))
+plt_loc <- union(mutinfo_srt_p14[1:n_plt_loc],
+                 mutinfo_srt_baseline[1:n_plt_loc])
+
+plt_loc <- intersect(plt_loc, names(fit$freq_list))
 
 library(biomaRt)
 ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
@@ -259,10 +219,10 @@ loc2gene <- get_gene_names(plt_loc, ensembl)
 #d <- phytools::midpoint.root(d)
 #d <- phylogram::as.dendrogram.phylo(d)
 
-d <- hclust(dist(t(do.call(rbind, pipeline$freq_list))[plt_cells,]), method='ward.D2')
+d <- hclust(dist(t(do.call(rbind, fit$freq_list))[plt_cells,]), method='ward.D2')
 
 p <- heatmapLocusMatrixList(
-    lapply(pipeline$freq_list[plt_loc], function(x) x[,plt_cells]),
+    lapply(fit$freq_list[plt_loc], function(x) x[,plt_cells]),
     cell_meta_filt[,c('clone', 'treatment'),drop=F],
     gene_names = loc2gene[plt_loc],
     cluster_rows = d,
