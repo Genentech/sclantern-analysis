@@ -27,7 +27,7 @@ dt_counts_long <- fread(file.path(
     RESULTS_OUTPUT_PATH,
     "nextflow_out",
     "hct116_nucleiOnly",
-    "nuclei.allele_read_count.tsv.gz"
+    "allele_read_count.tsv.gz"
 ))
 
 cac <- CellAlleleCounts_from_dataframe(dt_counts_long)

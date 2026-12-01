@@ -20,22 +20,12 @@ source("bin/plotting_utils.R")
 
 # read long datatable of counts
 
-sample_names <- c(
-    "baseline",
-    "p14"
-)
-
-dt_counts_long <- lapply(
-    sample_names,
-    function(s) fread(file.path(
-        RESULTS_OUTPUT_PATH,
-        "nextflow_out",
-        "tracerseq",
-        sprintf("%s.allele_read_count.tsv.gz", s)
-    ))
-)
-
-dt_counts_long %<>% rbindlist()
+dt_counts_long <- fread(file.path(
+    RESULTS_OUTPUT_PATH,
+    "nextflow_out",
+    "tracerseq",
+    "allele_read_count.tsv.gz"
+))
 
 # create CAC
 
