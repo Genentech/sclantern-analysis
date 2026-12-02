@@ -35,9 +35,12 @@ cac <- CellAlleleCounts_from_dataframe(dt_counts_long)
 
 # make metadata table
 
-cell_meta <- read.csv("data/hct116_cells_demuxem.csv") %>%
-    dplyr::mutate(cell_id=paste0("cells_", barcode)) %>%
-    dplyr::rename(clone = assignment)
+cell_meta <- read.csv(
+    "data/hct116_demuxem_hashing_assignments.csv"
+)
+cell_meta %<>% dplyr::mutate(cell_id = paste0(sample, "_", barcode))
+cell_meta %<>% dplyr::filter(sample == "cells")
+cell_meta %<>% dplyr::rename(clone = assignment)
 
 rownames(cell_meta) <- cell_meta$cell_id
 

@@ -4,6 +4,8 @@ import os
 
 import anndata as ad
 
+import pandas as pd
+
 import pegasusio as pgio
 import demuxEM
 
@@ -12,7 +14,7 @@ from Bio.Seq import reverse_complement
 with open("bin/paths.sh") as f:
     exec(f.read())
 
-def run_demuxem(in_path, out_path):
+def run_demuxem(in_path):
     adata = ad.read_h5ad(in_path)
 
     adata = pgio.MultimodalData(adata)
@@ -26,18 +28,23 @@ def run_demuxem(in_path, out_path):
 
     ret['barcode'] = [reverse_complement(x) for x in ret.index]
 
-    ret.to_csv(out_path, index=False)
+    return ret
 
-run_demuxem(
+demuxem_cells = run_demuxem(
     os.path.join(RESULTS_OUTPUT_PATH, "hashing/hct116",
                  "cell",
-                 "counts_unfiltered/adata.h5ad"),
-    "data/hct116_cells_demuxem.csv"
+                 "counts_unfiltered/adata.h5ad")
 )
 
-run_demuxem(
+demuxem_nuc = run_demuxem(
     os.path.join(RESULTS_OUTPUT_PATH, "hashing/hct116",
                  "nuc",
-                 "counts_unfiltered/adata.h5ad"),
-    "data/hct116_nuclei_demuxem.csv"
+                 "counts_unfiltered/adata.h5ad")
 )
+
+demuxem_cells['sample'] = 'cells'
+demuxem_nuc['sample'] = 'nuclei'
+
+demuxem_combo = pd.concat([demuxem_cells, demuxem_nuc], ignore_index = True)
+
+demuxem_combo.to_csv("data/hct116_demuxem_hashing_assignments.csv", index=False)
