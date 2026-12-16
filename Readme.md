@@ -1,9 +1,14 @@
 
+This repo contains the analysis scripts to produce figures for our [preprint](https://www.biorxiv.org/content/10.64898/2026.08.25.747112v1).
 
 Prerequisites:
 * Nextflow
 * Conda, configured to install from conda-forge and bioconda repos
 * Slurm, needed to run the nextflow jobs
+* [sclantern-nf](https://github.com/Genentech/sclantern-nf). Bioinformatics
+  pipeline implemented in Nextflow for our method.
+* [sclanternR](https://github.com/Genentech/sclanternR). R analysis
+  pipeline for our method.
 
 After satisfying the prerequisites, do the following:
 
